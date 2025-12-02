@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Panel</title>
+    <style>
+        body { background: #1a1a2e; color: white; font-family: sans-serif; padding: 20px; max-width: 1000px; margin: auto; }
+        .card { background: #16213e; padding: 20px; border-radius: 10px; margin-bottom: 20px; border: 1px solid #333; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+        th, td { padding: 12px; border-bottom: 1px solid #333; text-align: left; }
+        th { background: #0f3460; color: #4facfe; }
+        button { padding: 8px 15px; background: #e94560; color: white; border: none; cursor: pointer; border-radius: 4px; margin-right: 5px; }
+        input { padding: 10px; border-radius: 4px; border: none; width: 70%; margin-bottom: 10px; }
+        .del-btn { background: red; font-size: 12px; }
+        .save-btn { background: #00b894; color: black; font-weight: bold; width: 100%; padding: 12px; }
+        .block-btn { background: #dc3545; }
+        .active-btn { background: #28a745; }
+        .pkg-btn { background: #28a745; color: white; width: 100%; margin-bottom: 5px; }
+        .pkg-btn.locked { background: #dc3545; }
+    </style>
+</head>
+<body>
+    <h1>Admin Dashboard (Firebase)</h1>
+    
+    <!-- PACKAGE CONTROL (NEW) -->
+    <div class="card">
+        <h3>Package Control (Lock/Unlock)</h3>
+        <div style="display:flex; gap:10px;">
+            <div style="flex:1"><button id="btn-pkg-100" class="pkg-btn" onclick="togglePkg('100')">100 PKG</button></div>
+            <div style="flex:1"><button id="btn-pkg-1000" class="pkg-btn" onclick="togglePkg('1000')">1000 PKG</button></div>
+            <div style="flex:1"><button id="btn-pkg-5000" class="pkg-btn" onclick="togglePkg('5000')">5000 PKG</button></div>
+        </div>
+    </div>
+
+    <!-- USER MANAGE -->
+    <div class="card">
+        <h3>User Management</h3>
+        <input type="text" id="search-uid" placeholder="Enter User ID">
+        <button onclick="checkUser()" style="background:#00b894">Search</button>
+        <div id="user-result" style="margin-top:10px; display:none;">
+            <p>Balance: <b style="color:#00d2d3">Rs. <span id="res-bal">0</span></b></p>
+            <p>Status: <b id="res-status">Active</b></p>
+            <button id="btn-block" onclick="toggleBlock(true)" class="block-btn">Block</button>
+            <button id="btn-unblock" onclick="toggleBlock(false)" class="active-btn">Unblock</button>
+        </div>
+    </div>
+
+    <div class="card" style="border:1px solid #00d2d3">
+        <h2 style="color:#00d2d3">Today's Bets</h2>
+        <div style="max-height:300px; overflow-y:auto;">
+            <table><thead><tr><th>Pkg</th><th>#</th><th>User</th><th>Phone</th><th>Time</th></tr></thead><tbody id="today-table"></tbody></table>
+        </div>
+    </div>
+
+    <div class="card" style="border:1px solid #ff9f43">
+        <h2 style="color:#ff9f43">Yesterday's Bets</h2>
+        <div style="max-height:300px; overflow-y:auto;">
+            <table><thead><tr><th>Pkg</th><th>#</th><th>User</th><th>Phone</th><th>Time</th></tr></thead><tbody id="yest-table"></tbody></table>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Registered Users List</h3>
+        <div style="max-height:300px; overflow-y:auto;">
+            <table><thead><tr><th>ID</th><th>Pass</th><th>Name</th><th>Phone</th><th>NIC</th><th>Address</th></tr></thead><tbody id="user-table"></tbody></table>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Gold Number</h3>
+        <input type="number" id="gold-input" style="width:50%"><button onclick="setGold()" style="background:gold;color:black">Set</button><button onclick="clearGold()" style="background:#555">Clear</button>
+        <p>Current: <b id="curr-gold" style="color:gold">None</b></p>
+    </div>
+
+    <div class="card">
+        <h3>All Bets</h3>
+        <div style="max-height:400px; overflow-y:auto;">
+            <table><thead><tr><th>Pkg</th><th>#</th><th>User</th><th>Phone</th><th>Date</th><th>Act</th></tr></thead><tbody id="bet-table"></tbody></table>
+        </div>
+    </div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+    import { getDatabase, ref, set, get, remove, onValue, update } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyC9scUXcXAIueMmaZ_VDybgaLDgf03Ggwo",
+        authDomain: "lotto-f6bdc.firebaseapp.com",
+        databaseURL: "https://lotto-f6bdc-default-rtdb.firebaseio.com",
+        projectId: "lotto-f6bdc",
+        storageBucket: "lotto-f6bdc.firebasestorage.app",
+        messagingSenderId: "423034370798",
+        appId: "1:423034370798:web:d17d2b391d6c276312d1ff",
+        measurementId: "G-9NW4ZD15ZD"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // --- LISTENERS ---
+    
+    // Package Status
+    onValue(ref(db, 'config/packages'), snap => {
+        const pkgs = snap.val() || {};
+        updatePkgBtn('100', pkgs['100']);
+        updatePkgBtn('1000', pkgs['1000']);
+        updatePkgBtn('5000', pkgs['5000']);
+    });
+
+    function updatePkgBtn(id, isLocked) {
+        const btn = document.getElementById('btn-pkg-' + id);
+        if(isLocked) {
+            btn.classList.add('locked');
+            btn.innerText = id + " PKG (LOCKED)";
+        } else {
+            btn.classList.remove('locked');
+            btn.innerText = id + " PKG (ACTIVE)";
+        }
+    }
+
+    window.togglePkg = function(id) {
+        get(ref(db, 'config/packages/' + id)).then(snap => {
+            const current = snap.val();
+            // Toggle status (if true make null/false, if false make true)
+            set(ref(db, 'config/packages/' + id), !current);
+        });
+    }
+
+    // Gold Number
+    onValue(ref(db, 'config/goldNumber'), snap => {
+        document.getElementById('curr-gold').innerText = snap.val() || "None";
+    });
+
+    // Users
+    onValue(ref(db, 'users'), snap => {
+        const users = snap.val() || {};
+        let html = '';
+        Object.values(users).forEach(u => {
+            const p = u.profile || {};
+            html += `<tr><td>${u.id}</td><td>${u.pass}</td><td>${p.name||'-'}</td><td>${p.phone||'-'}</td><td>${p.nic||'-'}</td><td>${p.addr||'-'}</td></tr>`;
+        });
+        document.getElementById('user-table').innerHTML = html;
+    });
+
+    // Bets
+    onValue(ref(db, 'bets'), snap => {
+        const betsObj = snap.val() || {};
+        const bets = Object.keys(betsObj).map(key => ({...betsObj[key], key: key})).reverse();
+        
+        let all = '', today = '', yest = '';
+        const now = new Date();
+        const yesterday = new Date(); yesterday.setDate(now.getDate() - 1);
+
+        bets.forEach(b => {
+            const d = new Date(b.time);
+            const isToday = d.toDateString() === now.toDateString();
+            const isYest = d.toDateString() === yesterday.toDateString();
+            
+            const row = `<tr><td>${b.amount}</td><td style="color:gold">${b.num}</td><td>${b.userId}</td><td>${b.phone}</td><td>${d.toLocaleTimeString()}</td></tr>`;
+            const allRow = `<tr><td>${b.amount}</td><td style="color:gold">${b.num}</td><td>${b.userId}</td><td>${b.phone}</td><td>${d.toLocaleString()}</td><td><button class="del-btn" onclick="window.delBet('${b.key}')">X</button></td></tr>`;
+
+            all += allRow;
+            if(isToday) today += row;
+            if(isYest) yest += row;
+        });
+
+        document.getElementById('bet-table').innerHTML = all;
+        document.getElementById('today-table').innerHTML = today;
+        document.getElementById('yest-table').innerHTML = yest;
+    });
+
+    // --- ACTIONS ---
+    window.delBet = function(key) {
+        if(confirm("Delete Bet?")) remove(ref(db, 'bets/' + key));
+    }
+
+    window.setGold = function() {
+        const n = document.getElementById('gold-input').value;
+        if(n) set(ref(db, 'config/goldNumber'), n.padStart(2,'0'));
+    }
+    window.clearGold = function() { remove(ref(db, 'config/goldNumber')); }
+
+    // --- USER MANAGEMENT ---
+    let searchedUser = null;
+    window.checkUser = function() {
+        const uid = document.getElementById('search-uid').value;
+        get(ref(db, 'users/' + uid)).then(snap => {
+            if(!snap.exists()) { alert("Not Found"); return; }
+            searchedUser = uid;
+            
+            get(ref(db, 'balances/' + uid)).then(bSnap => {
+                document.getElementById('res-bal').innerText = (bSnap.val() || 0).toFixed(2);
+            });
+
+            get(ref(db, 'blockedUsers')).then(blSnap => {
+                const blocked = blSnap.val() || [];
+                const isBlocked = blocked.includes(uid);
+                document.getElementById('res-status').innerText = isBlocked ? "BLOCKED" : "ACTIVE";
+                document.getElementById('res-status').style.color = isBlocked ? "red" : "green";
+                document.getElementById('btn-block').style.display = isBlocked ? "none" : "inline-block";
+                document.getElementById('btn-unblock').style.display = isBlocked ? "inline-block" : "none";
+                document.getElementById('user-result').style.display = 'block';
+            });
+        });
+    }
+
+    window.toggleBlock = function(shouldBlock) {
+        if(!searchedUser) return;
+        get(ref(db, 'blockedUsers')).then(snap => {
+            let list = snap.val() || [];
+            if(shouldBlock) {
+                if(!list.includes(searchedUser)) list.push(searchedUser);
+            } else {
+                list = list.filter(id => id !== searchedUser);
+            }
+            set(ref(db, 'blockedUsers'), list).then(() => {
+                alert(shouldBlock ? "Blocked" : "Unblocked");
+                checkUser(); 
+            });
+        });
+    }
+</script>
+</body>
+</html>
